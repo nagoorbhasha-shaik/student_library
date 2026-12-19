@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import date
+from typing import Annotated
 from uuid import uuid4
 
 import psycopg
@@ -7,12 +8,15 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from backend.auth import auth_router, database_options, require_admin, require_write_header
 
 
 LOAN_LIMIT = 2
+RecordId = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, max_length=64,
+                                            pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")]
+RecordText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class Student(BaseModel):
@@ -24,6 +28,11 @@ class StudentSummary(Student):
     active_loan_count: int
 
 
+class NewStudent(BaseModel):
+    id: RecordId
+    name: RecordText
+
+
 class Book(BaseModel):
     id: str
     title: str
@@ -33,6 +42,13 @@ class Book(BaseModel):
 
 class CatalogBook(Book):
     available: bool
+
+
+class NewBook(BaseModel):
+    id: RecordId
+    title: RecordText
+    author: RecordText
+    subject: RecordText
 
 
 class Loan(BaseModel):
@@ -111,6 +127,23 @@ def list_students(request: Request):
         ).fetchall()
 
 
+@circulation.post("/students", response_model=StudentSummary, status_code=201,
+                  dependencies=[Depends(require_write_header)])
+def add_student(payload: NewStudent, request: Request):
+    with connect(request) as connection:
+        student = connection.execute(
+            """
+            INSERT INTO library.students (id, name) VALUES (%(id)s, %(name)s)
+            ON CONFLICT (id) DO NOTHING
+            RETURNING id, name, 0 AS active_loan_count
+            """,
+            payload.model_dump(),
+        ).fetchone()
+        if student is None:
+            raise HTTPException(409, "A student with this ID already exists.")
+        return student
+
+
 @circulation.get("/books", response_model=list[CatalogBook])
 def list_books(request: Request, subject: str | None = None, available: bool | None = None,
                q: str = Query(default="", max_length=200)):
@@ -131,6 +164,29 @@ def list_books(request: Request, subject: str | None = None, available: bool | N
         and (available is None or book["available"] == available)
         and any(query in book[field].casefold() for field in ("title", "author", "id"))
     ]
+
+
+@circulation.post("/books", response_model=CatalogBook, status_code=201,
+                  dependencies=[Depends(require_write_header)])
+def add_book(payload: NewBook, request: Request):
+    try:
+        with connect(request) as connection:
+            book = connection.execute(
+                """
+                INSERT INTO library.books (id, title, author, subject)
+                VALUES (%(id)s, %(title)s, %(author)s, %(subject)s)
+                ON CONFLICT (id) DO NOTHING
+                RETURNING id, title, author, subject, true AS available
+                """,
+                payload.model_dump(),
+            ).fetchone()
+            if book is None:
+                raise HTTPException(409, "A book with this ID already exists.")
+            return book
+    except psycopg.errors.UniqueViolation as error:
+        if error.diag.constraint_name == "books_title_key":
+            raise HTTPException(409, "A book with this title already exists.") from None
+        raise
 
 
 @circulation.get("/students/{student_id}/loans", response_model=StudentLoans)

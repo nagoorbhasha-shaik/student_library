@@ -46,7 +46,7 @@ npm run dev
 
 Open the [library app](http://127.0.0.1:5173/). Select **Sign up** and enter your name, email, and a password of 4 to 15 characters. Sign in with the same email and password. Signed-in admins can also create accounts using **Add admin** in the header.
 
-The catalog and student records require an admin session. **Issue** adds an active loan to a student. **Return book** closes it, keeps it in history, and makes that copy available to borrow again.
+The catalogue and student records require an admin session. **Home** shows collection and borrowing totals. Use **Catalogue → Add book** to add a book with its ID, title, author, and subject. In **Students**, use **Add student** to register a student with their ID and name. Search by name or ID, then choose a student to see their active loans and history. **Issue a book** adds a loan. **Return book** closes it, keeps it in history, and makes that copy available to borrow again. IDs can follow the existing format, such as `ST-011` or `BK-101`.
 
 For an Azure deployment, serve the React build and API from the same HTTPS origin and set `SUPABASE_DB_URL` as a backend app setting. Include the full `backend` Python package in the deployment archive. Create your first admin from the local app connected to the same database, then use **Add admin** from a signed-in account for additional staff on the hosted app.
 

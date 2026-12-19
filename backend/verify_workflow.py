@@ -87,6 +87,8 @@ def verify(database_url):
     setup_code = secrets.token_urlsafe(32)
     with run_server(database_url, setup_code) as client:
         assert client.request("/books")[0] == 401
+        assert client.request("/books", method="POST", payload={})[0] == 401
+        assert client.request("/students", method="POST", payload={})[0] == 401
         assert client.request("/auth/signup", method="POST", payload={**ADMIN, "setup_code": "wrong"})[0] == 403
         assert client.request("/auth/signup", method="POST", payload=ADMIN)[0] == 201
         assert client.request("/auth/signup", method="POST", payload=ADMIN)[0] == 409
@@ -116,6 +118,23 @@ def verify(database_url):
         first, second, third = [row["id"] for row in students[:3]]
         book_ids = [row["id"] for row in books[:8]]
 
+        new_student = {"id": "st-011", "name": "  Jordan Vale  "}
+        code, student = client.request("/students", method="POST", payload=new_student)
+        assert (code, student) == (201, {"id": "ST-011", "name": "Jordan Vale", "active_loan_count": 0})
+        assert client.request("/students", method="POST", payload=new_student)[0] == 409
+        assert client.request("/students", method="POST", payload={"id": "invalid/id", "name": "Jordan Vale"})[0] == 422
+
+        new_book = {"id": "BK-101", "title": "Library Science in Practice", "author": "Casey Winter", "subject": "Library Science"}
+        code, book = client.request("/books", method="POST", payload=new_book)
+        assert (code, book) == (201, {**new_book, "available": True})
+        assert client.request("/books", method="POST", payload=new_book)[0] == 409
+        assert client.request("/books", method="POST", payload={**new_book, "id": "BK-102"})[0] == 409
+        code, new_loan = client.issue(student["id"], book["id"])
+        assert code == 201
+        code, record = client.request(f"/students/{student['id']}/loans")
+        assert code == 200 and record["active_loans"][0]["book"]["title"] == new_book["title"]
+        assert client.return_loan(new_loan["id"])[0] == 200
+
         assert client.issue("missing", book_ids[0])[0] == 404
         assert client.issue(first, "missing")[0] == 404
         code, loan = client.issue(first, book_ids[0])
@@ -143,6 +162,9 @@ def verify(database_url):
 
     with run_server(database_url, setup_code) as client:
         assert client.login()[0] == 200
+        code, record = client.request(f"/students/{student['id']}/loans")
+        assert code == 200 and not record["active_loans"] and record["history"][0]["id"] == new_loan["id"]
+        assert client.request(f"/books?available=true&q={book['id']}") == (200, [book])
         code, record = client.request(f"/students/{first}/loans")
         assert code == 200 and all(item["id"] != loan["id"] for item in record["active_loans"])
         previous = next(item for item in record["history"] if item["id"] == loan["id"])

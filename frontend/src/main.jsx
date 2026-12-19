@@ -9,6 +9,11 @@ import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? `http://${window.location.hostname}:8000` : '');
 const PAGE_SIZE = 8;
+const VIEWS = [
+  { id: 'home', label: 'Home', heading: 'Library overview', icon: Compass },
+  { id: 'catalogue', label: 'Catalogue', heading: 'Catalogue', icon: BookOpen },
+  { id: 'students', label: 'Students', heading: 'Students', icon: Users },
+];
 const SUBJECT_CLASSES = {
   'Computer Science': 'cs', Mathematics: 'math', Physics: 'physics',
   Chemistry: 'chemistry', English: 'english', Economics: 'economics',
@@ -83,7 +88,48 @@ function Status({ available, children }) {
   return <span className={`status ${available ? 'status-green' : 'status-amber'}`}><span />{children}</span>;
 }
 
-function Catalog({ books, loading, onIssue }) {
+function Home({ books, students, availableCount, loading, onNavigate }) {
+  const subjects = new Map();
+  for (const book of books) {
+    const counts = subjects.get(book.subject) || { total: 0, available: 0 };
+    counts.total += 1;
+    if (book.available) counts.available += 1;
+    subjects.set(book.subject, counts);
+  }
+  const borrowers = students.filter(student => student.active_loan_count > 0).length;
+  const atLimit = students.filter(student => student.active_loan_count >= 2).length;
+
+  return (
+    <>
+      <div className="stats">
+        <Stat icon={LibraryBig} label="Total books" value={loading ? '—' : books.length} tone="sand" />
+        <Stat icon={BookOpenCheck} label="Available books" value={loading ? '—' : availableCount} tone="mint" />
+        <Stat icon={ArrowDownToLine} label="Books on loan" value={loading ? '—' : books.length - availableCount} tone="rose" />
+        <Stat icon={Users} label="Students" value={loading ? '—' : students.length} tone="lavender" />
+      </div>
+      <div className="content-grid overview-grid">
+        <section className="card" aria-labelledby="overview-catalogue">
+          <div className="card-heading"><div><h2 id="overview-catalogue">Catalogue by subject</h2><p>Available copies out of the total in each subject.</p></div>
+            <button className="text-button" onClick={() => onNavigate('catalogue')}>View catalogue <ChevronRight size={15} /></button></div>
+          <dl className="summary-list">{[...subjects].sort(([a], [b]) => a.localeCompare(b)).map(([subject, counts]) => (
+            <div key={subject}><dt>{subject}</dt><dd>{counts.available} / {counts.total}</dd></div>
+          ))}</dl>
+        </section>
+        <section className="card" aria-labelledby="overview-students">
+          <div className="card-heading"><h2 id="overview-students">Student borrowing</h2>
+            <button className="text-button" onClick={() => onNavigate('students')}>View students <ChevronRight size={15} /></button></div>
+          <dl className="summary-list">
+            <div><dt>Students with active loans</dt><dd>{loading ? '—' : borrowers}</dd></div>
+            <div><dt>Students at the borrowing limit</dt><dd>{loading ? '—' : atLimit}</dd></div>
+            <div><dt>Students without active loans</dt><dd>{loading ? '—' : students.length - borrowers}</dd></div>
+          </dl>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Catalog({ books, loading }) {
   const [search, setSearch] = useState('');
   const [subject, setSubject] = useState('');
   const [availability, setAvailability] = useState('');
@@ -102,9 +148,9 @@ function Catalog({ books, loading, onIssue }) {
 
   return (
     <section className="card catalog" aria-labelledby="catalog-heading">
-      <div className="card-heading"><div><h2 id="catalog-heading">Book catalog</h2><p>Browse and issue books from the collection.</p></div></div>
+      <div className="card-heading"><h2 id="catalog-heading">Book collection</h2></div>
       <div className="filters">
-        <label className="search"><Search size={17} /><input type="search" aria-label="Search catalog" placeholder="Search title, author, or ID" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
+        <label className="search"><Search size={17} /><input type="search" aria-label="Search catalogue" placeholder="Search title, author, or ID" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
         <Select aria-label="Filter by subject" value={subject} onChange={event => { setSubject(event.target.value); setPage(1); }}>
           <option value="">All subjects</option>{subjects.map(name => <option key={name}>{name}</option>)}
         </Select>
@@ -114,7 +160,7 @@ function Catalog({ books, loading, onIssue }) {
       </div>
       <div className="table-wrap">
         <table>
-          <thead><tr><th scope="col">Book</th><th scope="col">Subject</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Action</span></th></tr></thead>
+          <thead><tr><th scope="col">Book</th><th scope="col">Subject</th><th scope="col">Status</th></tr></thead>
           <tbody>
             {visibleBooks.map(book => (
               <tr key={book.id}>
@@ -124,10 +170,9 @@ function Catalog({ books, loading, onIssue }) {
                 </div></td>
                 <td className="subject-cell">{book.subject}</td>
                 <td><Status available={book.available}>{book.available ? 'Available' : 'On loan'}</Status></td>
-                <td className="book-action">{book.available && <button className="text-button" aria-label={`Issue ${book.title}`} onClick={() => onIssue(book)}>Issue <ArrowUpRight size={14} /></button>}</td>
               </tr>
             ))}
-            {!visibleBooks.length && <tr><td colSpan="4" className="table-empty">{loading ? 'Loading books…' : 'No books match your filters.'}</td></tr>}
+            {!visibleBooks.length && <tr><td colSpan="3" className="table-empty">{loading ? 'Loading books…' : 'No books match your filters.'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -141,41 +186,42 @@ function Catalog({ books, loading, onIssue }) {
   );
 }
 
-function Students({ students, selected, onSelect, loading }) {
+function Students({ students, search, onSearch, selected, onSelect, loading }) {
   return (
     <section className="card students" aria-labelledby="students-heading">
       <div className="card-heading"><div><h2 id="students-heading">Student directory</h2><p>Select a student to view their loans and borrowing history.</p></div></div>
+      <div className="filters">
+        <label className="search"><Search size={17} /><input type="search" value={search} onChange={event => onSearch(event.target.value)} aria-label="Search students" placeholder="Search by name or student ID" /></label>
+      </div>
       <div className="student-list-heading"><span>Student</span><span>Active loans</span></div>
-      {students.map(student => (
-        <button className={`student-row ${selected === student.id ? 'selected' : ''}`} key={student.id} onClick={() => onSelect(student.id)} aria-pressed={selected === student.id}>
+      <ul className="student-results" aria-label="Student search results">
+      {students.map(student => (<li key={student.id}>
+        <button className={`student-row ${selected === student.id ? 'selected' : ''}`} onClick={() => onSelect(student.id)} aria-pressed={selected === student.id}>
           <Avatar name={student.name} /><span className="student-row-name"><strong>{student.name}</strong><small>{student.id}</small></span>
           <span className="student-count">{student.active_loan_count} / 2</span><ChevronRight size={16} />
         </button>
-      ))}
-      {!students.length && <p className="directory-empty">{loading ? 'Loading students…' : 'No students available.'}</p>}
+      </li>))}
+      </ul>
+      {!students.length && <p className="directory-empty">{loading ? 'Loading students…' : search.trim() ? 'No students match your search.' : 'No students available.'}</p>}
     </section>
   );
 }
 
-function StudentRecord({ students, student, onSelect, details, error, onReturn, busy }) {
+function StudentRecord({ student, details, error, onIssue, onReturn, canIssue, busy }) {
   const [tab, setTab] = useState('active');
   const active = tab === 'active';
   const loans = active ? details?.active_loans : details?.history;
   return (
     <section className="card record" aria-labelledby="record-heading">
       <div className="card-heading"><div><h2 id="record-heading">Student loans</h2><p>Manage borrowing and returns.</p></div><span className="record-icon"><GraduationCap size={20} /></span></div>
-      <div className="record-select">
-        <label htmlFor="record-student">Select student</label>
-        <Select id="record-student" value={student?.id || ''} onChange={event => onSelect(event.target.value)} disabled={!students.length}>
-          {!students.length && <option value="">Choose a student</option>}
-          {students.map(item => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
-        </Select>
-      </div>
       {student && (
-        <div className="student-profile">
-          <Avatar name={student.name} /><div><strong>{student.name}</strong><small>{student.id}</small></div>
-          <span className="student-count">{student.active_loan_count} / 2</span>
-        </div>
+        <>
+          <div className="student-profile">
+            <Avatar name={student.name} /><div><strong>{student.name}</strong><small>{student.id}</small></div>
+            <span className="student-count">{student.active_loan_count} / 2</span>
+          </div>
+          <div className="record-actions"><button className="primary-button" onClick={onIssue} disabled={busy || !canIssue}><ArrowUpRight size={16} /> Issue a book</button></div>
+        </>
       )}
       <div className="record-tabs" aria-label="Loan view">
         <button aria-pressed={active} onClick={() => setTab('active')}>Active loans {student && <span>{student.active_loan_count}</span>}</button>
@@ -203,10 +249,10 @@ function StudentRecord({ students, student, onSelect, details, error, onReturn, 
   );
 }
 
-function IssueDialog({ books, students, initialBook, initialStudent, close, submit, busy, error }) {
+function IssueDialog({ books, students, initialStudent, close, submit, busy, error }) {
   const dialog = useRef(null);
   const [studentId, setStudentId] = useState(initialStudent || '');
-  const [bookId, setBookId] = useState(initialBook || '');
+  const [bookId, setBookId] = useState('');
 
   useEffect(() => { dialog.current.showModal(); }, []);
 
@@ -231,6 +277,51 @@ function IssueDialog({ books, students, initialBook, initialStudent, close, subm
   );
 }
 
+function AddRecordDialog({ kind, books, close, onCreated }) {
+  const dialog = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const isStudent = kind === 'student';
+  useEffect(() => { dialog.current.showModal(); }, []);
+
+  async function submit(event) {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    setError('');
+    try {
+      onCreated(await api(isStudent ? '/students' : '/books', { method: 'POST', body }));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="add-record-heading" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+      <form onSubmit={submit}>
+        <div className="dialog-heading"><h2 id="add-record-heading">Add {kind}</h2><button type="button" className="icon-button" aria-label="Close" onClick={close} disabled={busy}><X size={18} /></button></div>
+        {error && <Notice error message={error} />}
+        <div className="form-fields">
+          <label>{isStudent ? 'Student ID' : 'Book ID'}<input name="id" placeholder={isStudent ? 'ST-011' : 'BK-101'} required maxLength={64} disabled={busy} /></label>
+          {isStudent ? (
+            <label>Student name<input name="name" required maxLength={200} disabled={busy} /></label>
+          ) : (
+            <>
+              <label>Title<input name="title" required maxLength={200} disabled={busy} /></label>
+              <label>Author<input name="author" required maxLength={200} disabled={busy} /></label>
+              <label>Subject<input name="subject" list="catalogue-subjects" required maxLength={200} disabled={busy} /></label>
+              <datalist id="catalogue-subjects">{[...new Set(books.map(book => book.subject))].sort().map(subject => <option key={subject} value={subject} />)}</datalist>
+            </>
+          )}
+        </div>
+        <div className="dialog-actions"><button className="secondary-button" type="button" onClick={close} disabled={busy}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? 'Saving…' : `Add ${kind}`}</button></div>
+      </form>
+    </dialog>
+  );
+}
+
 function AdminFields({ create = false }) {
   function validatePassword(event) {
     const input = event.currentTarget;
@@ -239,7 +330,7 @@ function AdminFields({ create = false }) {
   }
 
   return (
-    <div className="admin-fields">
+    <div className="form-fields">
       {create && <label>Name<input name="name" autoComplete="name" required maxLength={120} /></label>}
       <label>Email<input type="email" name="email" autoComplete={create ? 'off' : 'username'} required maxLength={254} /></label>
       <label>{create ? 'Choose a password' : 'Password'}<input type="password" name="password" required maxLength={create ? undefined : 128} onChange={create ? validatePassword : undefined} autoComplete={create ? 'off' : 'current-password'} /></label>
@@ -282,10 +373,11 @@ function AdminDialog({ close, onCreated }) {
 }
 
 function App({ admin, onSignedOut }) {
-  const [view, setView] = useState('catalog');
+  const [view, setView] = useState('home');
   const [books, setBooks] = useState([]);
   const [students, setStudents] = useState([]);
   const [selected, setSelected] = useState('');
+  const [studentSearch, setStudentSearch] = useState('');
   const [details, setDetails] = useState(null);
   const [detailsError, setDetailsError] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -293,12 +385,16 @@ function App({ admin, onSignedOut }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [issue, setIssue] = useState(null);
+  const [issue, setIssue] = useState(false);
   const [issueError, setIssueError] = useState('');
+  const [addingRecord, setAddingRecord] = useState(null);
   const [addingAdmin, setAddingAdmin] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const student = students.find(item => item.id === selected) || students[0];
-  const studentId = student?.id;
+  const query = studentSearch.trim().toLowerCase();
+  const matches = students.filter(item => [item.name, item.id].some(value => value.toLowerCase().includes(query)));
+  const student = matches.find(item => item.id === selected) || matches[0];
+  const studentId = view === 'students' ? student?.id : undefined;
+  const page = VIEWS.find(item => item.id === view);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -315,7 +411,7 @@ function App({ admin, onSignedOut }) {
     const controller = new AbortController();
     const { signal } = controller;
     api(`/students/${encodeURIComponent(studentId)}/loans`, { signal })
-      .then(data => { if (!signal.aborted) setDetails({ revision, data }); })
+      .then(data => { if (!signal.aborted) { setDetails({ revision, data }); setDetailsError(null); } })
       .catch(error => { if (!signal.aborted) setDetailsError({ revision, studentId, message: error.message }); });
     return () => controller.abort();
   }, [studentId, revision]);
@@ -325,9 +421,9 @@ function App({ admin, onSignedOut }) {
     setSelected(id);
   }
 
-  function openIssue(book) {
+  function openIssue() {
     setIssueError('');
-    setIssue({ bookId: book?.id || '' });
+    setIssue(true);
   }
 
   async function issueBook(id, bookId) {
@@ -335,8 +431,9 @@ function App({ admin, onSignedOut }) {
     setIssueError('');
     try {
       await api('/loans', { method: 'POST', body: { student_id: id, book_id: bookId } });
+      if (!matches.some(item => item.id === id)) setStudentSearch('');
       selectStudent(id);
-      setIssue(null);
+      setIssue(false);
       setNotice({ message: 'Book issued successfully.' });
       setRevision(value => value + 1);
     } catch (error) {
@@ -344,6 +441,20 @@ function App({ admin, onSignedOut }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  function recordCreated(record) {
+    if (addingRecord === 'student') {
+      setStudents(items => [...items.filter(item => item.id !== record.id), record].sort((a, b) => a.id.localeCompare(b.id)));
+      setStudentSearch('');
+      selectStudent(record.id);
+      setNotice({ message: `${record.name} was added to the student directory.` });
+    } else {
+      setBooks(items => [...items.filter(item => item.id !== record.id), record].sort((a, b) => a.id.localeCompare(b.id)));
+      setNotice({ message: `“${record.title}” (${record.id}) was added to the catalogue.` });
+    }
+    setAddingRecord(null);
+    setRevision(value => value + 1);
   }
 
   async function returnBook(loan) {
@@ -377,36 +488,37 @@ function App({ admin, onSignedOut }) {
       <aside className="sidebar">
         <div className="brand"><span className="brand-icon"><LibraryBig size={23} strokeWidth={1.8} /></span><div>College Library<small>Circulation desk</small></div></div>
         <nav aria-label="Main navigation">
-          <button className={view === 'catalog' ? 'nav-current' : ''} aria-current={view === 'catalog' ? 'page' : undefined} onClick={() => setView('catalog')}><BookOpen size={18} /> Catalog</button>
-          <button className={view === 'students' ? 'nav-current' : ''} aria-current={view === 'students' ? 'page' : undefined} onClick={() => setView('students')}><Users size={18} /> Students</button>
+          {VIEWS.map(({ id, label, icon: Icon }) => (
+            <button key={id} className={view === id ? 'nav-current' : ''} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}><Icon size={18} /> {label}</button>
+          ))}
         </nav>
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <div className="breadcrumb"><Compass size={18} /><span>Library desk</span><ChevronRight size={14} /><strong>{view === 'catalog' ? 'Catalog' : 'Students'}</strong></div>
+          <div className="breadcrumb"><Compass size={18} /><span>Library desk</span><ChevronRight size={14} /><strong>{page.label}</strong></div>
           <div className="admin-actions"><span>{admin.name}</span><button className="text-button" onClick={() => setAddingAdmin(true)}>Add admin</button><button className="text-button" onClick={signOut} disabled={signingOut}>Sign out</button></div>
         </header>
         <main>
-          <div className="page-heading"><div><h1>{view === 'catalog' ? 'Library catalog' : 'Students'}</h1><p>{view === 'catalog' ? 'Browse the collection and manage book circulation.' : 'View student borrowing activity and loan records.'}</p></div>
-            <button className="primary-button" onClick={() => openIssue()} disabled={busy || !students.length || !availableCount}><ArrowUpRight size={18} /> Issue a book</button>
+          <div className="page-heading"><h1>{page.heading}</h1>
+            {view === 'catalogue' && <button className="primary-button" onClick={() => setAddingRecord('book')}>Add book</button>}
+            {view === 'students' && <button className="primary-button" onClick={() => setAddingRecord('student')}>Add student</button>}
           </div>
           {loadError && <div className="load-error"><Notice message={loadError} error /><button className="secondary-button" onClick={() => setRevision(value => value + 1)}>Retry</button></div>}
           {notice && <Notice {...notice} close={() => setNotice(null)} />}
-          <div className="stats">
-            <Stat icon={LibraryBig} label="Total books" value={loading ? '—' : books.length} tone="sand" />
-            <Stat icon={BookOpenCheck} label="Available books" value={loading ? '—' : availableCount} tone="mint" />
-            <Stat icon={ArrowDownToLine} label="Books on loan" value={loading ? '—' : books.length - availableCount} tone="rose" />
-            <Stat icon={Users} label="Students" value={loading ? '—' : students.length} tone="lavender" />
-          </div>
-          <div className="content-grid">
-            {view === 'catalog' ? <Catalog books={books} loading={loading} onIssue={openIssue} /> : <Students students={students} selected={studentId} onSelect={selectStudent} loading={loading} />}
-            <StudentRecord students={students} student={student} onSelect={selectStudent} onReturn={returnBook} busy={busy}
-              details={details?.revision === revision && details?.data.student.id === studentId ? details.data : null}
-              error={detailsError?.revision === revision && detailsError?.studentId === studentId ? detailsError.message : null} />
-          </div>
+          {view === 'home' && <Home books={books} students={students} availableCount={availableCount} loading={loading} onNavigate={setView} />}
+          {view === 'catalogue' && <Catalog books={books} loading={loading} />}
+          {view === 'students' && (
+            <div className="content-grid">
+              <Students students={matches} search={studentSearch} onSearch={setStudentSearch} selected={studentId} onSelect={selectStudent} loading={loading} />
+              <StudentRecord key={studentId || 'no-student'} student={student} onIssue={openIssue} onReturn={returnBook} canIssue={availableCount > 0} busy={busy}
+                details={details?.revision === revision && details?.data.student.id === studentId ? details.data : null}
+                error={detailsError?.revision === revision && detailsError?.studentId === studentId ? detailsError.message : null} />
+            </div>
+          )}
         </main>
       </div>
-      {issue && <IssueDialog books={books} students={students} initialBook={issue.bookId} initialStudent={studentId} close={() => setIssue(null)} submit={issueBook} busy={busy} error={issueError} />}
+      {issue && <IssueDialog books={books} students={students} initialStudent={studentId} close={() => setIssue(false)} submit={issueBook} busy={busy} error={issueError} />}
+      {addingRecord && <AddRecordDialog kind={addingRecord} books={books} close={() => setAddingRecord(null)} onCreated={recordCreated} />}
       {addingAdmin && <AdminDialog close={() => setAddingAdmin(false)} onCreated={added => {
         setAddingAdmin(false);
         setNotice({ message: `${added.name} can now sign in as an admin.` });
