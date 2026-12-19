@@ -50,6 +50,12 @@ The catalog and student records require an admin session. **Issue** adds an acti
 
 For an Azure deployment, serve the React build and API from the same HTTPS origin and set `SUPABASE_DB_URL` as a backend app setting. Include the full `backend` Python package in the deployment archive. Create your first admin from the local app connected to the same database, then use **Add admin** from a signed-in account for additional staff on the hosted app.
 
+## Deploy to Render
+
+The root `Dockerfile` builds React and serves it from FastAPI on the same HTTPS domain. In the Render dashboard, choose **New → Web Service**, select this GitHub repository and the `main` branch, set **Language** to **Docker**, and select the **Free** instance type. Leave the root directory blank so Render can build both parts of the app.
+
+In **Environment**, set `SUPABASE_DB_URL` to your Supabase Session pooler connection string and deploy. Open the `.onrender.com` URL once the deployment is live. Use an admin account created through the local app and the same Supabase database. [Render Docker deployment instructions](https://render.com/docs/docker)
+
 ## Verify
 
 The verifier applies the SQL twice to a disposable **local** PostgreSQL database, exercises admin creation and sign-in, issues two loans, checks a rejected third loan, returns and reissues the book, and checks history after restarting FastAPI. It also checks concurrent issues and duplicate returns. It requires an empty database because it leaves its test data there.

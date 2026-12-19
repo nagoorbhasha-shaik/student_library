@@ -9,3 +9,4 @@ backend/data/
 !.env.example
 supabase-connection.xml
 library-setup-code.xml
+render-api-key.xml
