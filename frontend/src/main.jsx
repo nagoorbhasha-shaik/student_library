@@ -301,7 +301,7 @@ function AddRecordDialog({ kind, books, close, onCreated }) {
   return (
     <dialog ref={dialog} aria-labelledby="add-record-heading" onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
       <form onSubmit={submit}>
-        <div className="dialog-heading"><h2 id="add-record-heading">Add {kind}</h2><button type="button" className="icon-button" aria-label="Close" onClick={close} disabled={busy}><X size={18} /></button></div>
+        <div className="dialog-heading"><h2 id="add-record-heading">Adding {kind}</h2><button type="button" className="icon-button" aria-label="Close" onClick={close} disabled={busy}><X size={18} /></button></div>
         {error && <Notice error message={error} />}
         <div className="form-fields">
           <label>{isStudent ? 'Student ID' : 'Book ID'}<input name="id" placeholder={isStudent ? 'ST-011' : 'BK-101'} required maxLength={64} disabled={busy} /></label>
